@@ -1,0 +1,197 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------- ENUMS ----------
+
+enum RoleName {
+  ADMIN
+  MANAGER
+  MEMBER
+}
+
+enum TaskStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETE
+}
+
+enum ReminderChannel {
+  EMAIL
+  WHATSAPP
+  BOTH
+}
+
+enum ReminderStatus {
+  SCHEDULED
+  SENT
+  FAILED
+}
+
+enum MeetingStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+}
+
+// ---------- AUTH & ORGANIZATION ----------
+
+model User {
+  id             String   @id @default(uuid())
+  name           String
+  email          String   @unique
+  passwordHash   String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  memberships    Member[]
+  tasksOwned     Task[]        @relation("TaskOwner")
+  meetingsHosted Meeting[]     @relation("MeetingHost")
+}
+
+model Organization {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now())
+
+  members   Member[]
+  teams     Team[]
+  meetings  Meeting[]
+}
+
+model Member {
+  id             String   @id @default(uuid())
+  userId         String
+  organizationId String
+  role           RoleName @default(MEMBER)
+  joinedAt       DateTime @default(now())
+
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  teams          TeamMember[]
+
+  @@unique([userId, organizationId])
+  @@index([organizationId])
+}
+
+model Team {
+  id             String   @id @default(uuid())
+  name           String
+  organizationId String
+  createdAt      DateTime @default(now())
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  members        TeamMember[]
+
+  @@index([organizationId])
+}
+
+model TeamMember {
+  id       String @id @default(uuid())
+  teamId   String
+  memberId String
+
+  team     Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  member   Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, memberId])
+}
+
+// ---------- MEETING & AI PIPELINE ----------
+
+model Meeting {
+  id             String        @id @default(uuid())
+  title          String
+  organizationId String
+  hostId         String
+  scheduledAt    DateTime?
+  status         MeetingStatus @default(SCHEDULED)
+  audioUrl       String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  host           User          @relation("MeetingHost", fields: [hostId], references: [id])
+
+  participants   MeetingParticipant[]
+  transcript     Transcript?
+  summary        Summary?
+  tasks          Task[]
+
+  @@index([organizationId])
+  @@index([title])
+}
+
+model MeetingParticipant {
+  id        String  @id @default(uuid())
+  meetingId String
+  name      String
+  userId    String?
+
+  meeting   Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@index([meetingId])
+}
+
+model Transcript {
+  id         String   @id @default(uuid())
+  meetingId  String   @unique
+  rawText    String
+  cleanText  String?
+  createdAt  DateTime @default(now())
+
+  meeting    Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+}
+
+model Summary {
+  id         String   @id @default(uuid())
+  meetingId  String   @unique
+  summary    String
+  decisions  Json
+  rawAiJson  Json?
+  createdAt  DateTime @default(now())
+
+  meeting    Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+}
+
+// ---------- TASKS & REMINDERS ----------
+
+model Task {
+  id          String     @id @default(uuid())
+  meetingId   String
+  description String
+  ownerId     String?
+  ownerName   String?
+  deadline    DateTime?
+  status      TaskStatus @default(PENDING)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  meeting     Meeting    @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  owner       User?      @relation("TaskOwner", fields: [ownerId], references: [id])
+  reminders   Reminder[]
+
+  @@index([meetingId])
+  @@index([ownerId])
+  @@index([deadline])
+}
+
+model Reminder {
+  id          String          @id @default(uuid())
+  taskId      String
+  channel     ReminderChannel
+  scheduledAt DateTime
+  status      ReminderStatus  @default(SCHEDULED)
+  sentAt      DateTime?
+  createdAt   DateTime        @default(now())
+
+  task        Task            @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+  @@index([scheduledAt, status])
+}
